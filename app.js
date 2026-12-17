@@ -1,11 +1,111 @@
+/* ============ DIRECT ENQUIRY MAIL DISPATCHER (plyindica@gmail.com) ============ */
+// Paste your deployed Google Apps Script Web App URL (https://script.google.com/macros/s/.../exec) below:
+const INDICA_APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzHSELzbDLEc2uvPqfmx2S9tIBQQE0IYylCPau0GTJqSrILsJ8pfrtPotIdaTzWRIW2vw/exec";
+const INDICA_FALLBACK_ENDPOINT = "https://formsubmit.co/ajax/plyindica@gmail.com";
+
+window.sendIndicaEnquiryMail = async function (payload, refCode, sourceLabel) {
+  const timestamp = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+  const targetUrl = INDICA_APPS_SCRIPT_URL.trim();
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const tid = ctrl ? setTimeout(() => ctrl.abort(), 8000) : null;
+
+  try {
+    if (targetUrl) {
+      const gasPayload = {
+        refCode,
+        source: sourceLabel || 'Website Enquiry Form',
+        name: payload.name || '',
+        email: payload.email || '',
+        phone: payload.phone || '',
+        company: payload.company || 'Not Specified',
+        subject: payload.subject || 'General Enquiry',
+        location: payload.location || '',
+        message: payload.message || '',
+        timestamp
+      };
+      // text/plain keeps it a CORS simple request so Apps Script Web App needs no OPTIONS preflight
+      const resp = await fetch(targetUrl, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify(gasPayload),
+        redirect: "follow",
+        keepalive: true,
+        signal: ctrl ? ctrl.signal : undefined
+      });
+      if (tid) clearTimeout(tid);
+      const resJson = await resp.json().catch(() => null);
+      if (!resp.ok || (resJson && resJson.ok === false)) {
+        console.warn("Mail dispatch notice:", resJson && resJson.error ? resJson.error : resp.status);
+      }
+      return;
+    }
+
+    const fallbackData = {
+      "Company (Receiver)": "Indica Plywood",
+      "Reference ID": refCode,
+      "Customer Name": payload.name,
+      "Customer Email": payload.email,
+      "Phone Number": payload.phone,
+      "Company": payload.company || "Not Specified",
+      "Enquiry Category": payload.subject,
+      "Location": payload.location,
+      "Message": payload.message,
+      "Timestamp": timestamp,
+      "_replyto": payload.email,
+      "_subject": `Website Enquiry: ${payload.subject} from ${payload.name} [Ref: ${refCode}]`,
+      "_template": "table",
+      "_honey": "",
+      "_captcha": "false"
+    };
+    const resp = await fetch(INDICA_FALLBACK_ENDPOINT, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Accept": "application/json" },
+      body: JSON.stringify(fallbackData),
+      keepalive: true,
+      signal: ctrl ? ctrl.signal : undefined
+    });
+    if (tid) clearTimeout(tid);
+    const resJson = await resp.json().catch(() => null);
+    if (!resp.ok || (resJson && resJson.success === "false")) {
+      console.warn("Mail dispatch notice:", resJson && resJson.message ? resJson.message : resp.status);
+    }
+  } catch (err) {
+    if (tid) clearTimeout(tid);
+    console.warn("Mail dispatch notice:", err);
+  }
+};
+
 /* ============ LOADER ============ */
-window.addEventListener('load', () => {
-  setTimeout(() => document.getElementById('loader').classList.add('gone'), 1600);
-});
+(function () {
+  const loader = document.getElementById('loader');
+  if (!loader) return;
+  const hideLoader = () => loader.classList.add('gone');
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => setTimeout(hideLoader, 180), { once: true });
+  } else {
+    requestAnimationFrame(() => setTimeout(hideLoader, 180));
+  }
+  window.addEventListener('load', hideLoader, { once: true });
+})();
 document.getElementById('yr').textContent = new Date().getFullYear();
 
 /* ============ NAV ============ */
 const nav = document.getElementById('nav');
+const navToggle = document.getElementById('navToggle');
+const navLinks = document.querySelector('.nav-links');
+if (navToggle && navLinks) {
+  navToggle.addEventListener('click', () => {
+    nav.classList.toggle('nav-open');
+    const expanded = nav.classList.contains('nav-open');
+    navToggle.setAttribute('aria-expanded', expanded);
+  });
+  navLinks.querySelectorAll('a').forEach(a => {
+    a.addEventListener('click', () => {
+      nav.classList.remove('nav-open');
+      if (navToggle) navToggle.setAttribute('aria-expanded', 'false');
+    });
+  });
+}
 window.addEventListener('scroll', () => {
   nav.classList.toggle('scrolled', window.scrollY > 40);
   // active link
@@ -27,13 +127,15 @@ const io = new IntersectionObserver(entries => {
         const b = e.target.querySelector('b[data-count]');
         if (b && !b.dataset.done) {
           b.dataset.done = '1';
-          const target = +b.dataset.count;
+          const raw = b.dataset.count;
+          const target = +raw;
+          const isDecimal = raw.includes('.');
           let v = 0;
-          const step = Math.max(1, Math.ceil(target / 40));
+          const step = isDecimal ? target / 25 : Math.max(1, Math.ceil(target / 40));
           const t = setInterval(() => {
             v += step;
             if (v >= target) { v = target; clearInterval(t); }
-            b.textContent = v;
+            b.textContent = isDecimal ? v.toFixed(1) : Math.round(v);
           }, 32);
         }
       }
@@ -49,7 +151,7 @@ document.querySelectorAll('.reveal').forEach(el => io.observe(el));
   if (!canvas || typeof THREE === 'undefined') return;
 
   const scene = new THREE.Scene();
-  scene.fog = new THREE.Fog(0x1a0d06, 8, 28);
+  scene.fog = new THREE.Fog(0x143f21, 8, 28);
 
   const camera = new THREE.PerspectiveCamera(38, canvas.clientWidth / canvas.clientHeight, 0.1, 100);
   camera.position.set(0, 0.6, 9);
@@ -63,52 +165,249 @@ document.querySelectorAll('.reveal').forEach(el => io.observe(el));
   renderer.outputEncoding = THREE.sRGBEncoding;
 
   // Lights
-  const amb = new THREE.AmbientLight(0xffd7a8, 1.1); scene.add(amb);
-  const key = new THREE.DirectionalLight(0xffd29a, 3.2);
+  const amb = new THREE.AmbientLight(0xf8f5ef, 1.2); scene.add(amb);
+  const key = new THREE.DirectionalLight(0xe8c6a5, 3.2);
   key.position.set(4, 6, 4); key.castShadow = true;
   key.shadow.mapSize.set(1024, 1024);
   key.shadow.camera.near = 0.5; key.shadow.camera.far = 30;
   key.shadow.camera.left = -8; key.shadow.camera.right = 8;
   key.shadow.camera.top = 8; key.shadow.camera.bottom = -8;
   scene.add(key);
-  const rim = new THREE.DirectionalLight(0xE8A75A, 1.4);
+  const rim = new THREE.DirectionalLight(0x4caf50, 1.5);
   rim.position.set(-5, 3, -4); scene.add(rim);
-  const fill = new THREE.PointLight(0xffa050, 1.0, 18); fill.position.set(2, -2, 5); scene.add(fill);
+  const fill = new THREE.PointLight(0xc99a72, 1.1, 18); fill.position.set(2, -2, 5); scene.add(fill);
 
-  // Procedural wood-grain texture
-  function makeWoodTexture(hueShift = 0) {
-    const c = document.createElement('canvas');
-    c.width = 512; c.height = 512;
+  const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy ? renderer.capabilities.getMaxAnisotropy() : 4);
+
+  // Load existing website logo for physical stencil print on plywood face
+  let brandLogoImg = null;
+  const logoLoader = new Image();
+  logoLoader.onload = () => {
+    brandLogoImg = logoLoader;
+    refreshAllBrandedSheets();
+  };
+  logoLoader.src = 'assets/logo.jpg';
+
+  // Deterministic pseudo-random helper so redraws preserve exact wood grain
+  function makeRng(seed) {
+    let s = (seed + 1) * 9301 + 49297;
+    return () => {
+      s = (s * 16807) % 2147483647;
+      return (s - 1) / 2147483646;
+    };
+  }
+
+  // Draw natural wood face + realistic printed INDICA PLYWOOD sheet branding
+  function paintBrandedWoodCanvas(c, seed) {
+    const W = 2048;
+    const H = 1390;
     const ctx = c.getContext('2d');
-    // base gradient
-    const g = ctx.createLinearGradient(0, 0, 512, 0);
-    g.addColorStop(0, `hsl(${24 + hueShift}, 60%, ${38 + hueShift * 0.4}%)`);
-    g.addColorStop(.5, `hsl(${30 + hueShift}, 68%, ${54 + hueShift * 0.3}%)`);
-    g.addColorStop(1, `hsl(${22 + hueShift}, 58%, ${36 + hueShift * 0.4}%)`);
-    ctx.fillStyle = g; ctx.fillRect(0, 0, 512, 512);
-    // grain lines
-    for (let i = 0; i < 180; i++) {
-      ctx.strokeStyle = `rgba(${30 + Math.random() * 40},${15 + Math.random() * 20},${5 + Math.random() * 10},${0.06 + Math.random() * 0.18})`;
-      ctx.lineWidth = 0.4 + Math.random() * 1.4;
+    ctx.save();
+    ctx.setTransform(c.width / W, 0, 0, c.height / H, 0, 0);
+    const rnd = makeRng(seed);
+
+    // 1. Base Natural Wood (#C99A72) and Wooden Beige (#E8C6A5) veneer tones
+    const g = ctx.createLinearGradient(0, 0, W, 0);
+    g.addColorStop(0, '#c99a72');
+    g.addColorStop(0.5, '#e8c6a5');
+    g.addColorStop(1, '#b5855c');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle longitudinal veneer shading variation
+    for (let i = 0; i < 420; i++) {
+      ctx.strokeStyle = `rgba(${115 + rnd() * 35},${75 + rnd() * 25},${45 + rnd() * 20},${0.07 + rnd() * 0.14})`;
+      ctx.lineWidth = 0.7 + rnd() * 2.2;
       ctx.beginPath();
-      const y = Math.random() * 512;
+      const y = rnd() * H;
       ctx.moveTo(0, y);
-      const cp1 = y + (Math.random() - .5) * 30;
-      const cp2 = y + (Math.random() - .5) * 30;
-      ctx.bezierCurveTo(170, cp1, 340, cp2, 512, y + (Math.random() - .5) * 12);
+      const cp1 = y + (rnd() - 0.5) * 65;
+      const cp2 = y + (rnd() - 0.5) * 65;
+      ctx.bezierCurveTo(W * 0.33, cp1, W * 0.66, cp2, W, y + (rnd() - 0.5) * 28);
       ctx.stroke();
     }
-    // knots
-    for (let i = 0; i < 5; i++) {
-      const x = Math.random() * 512, y = Math.random() * 512;
-      const rad = ctx.createRadialGradient(x, y, 0, x, y, 25 + Math.random() * 20);
-      rad.addColorStop(0, 'rgba(20,10,4,.5)');
-      rad.addColorStop(1, 'rgba(20,10,4,0)');
-      ctx.fillStyle = rad; ctx.beginPath(); ctx.arc(x, y, 40, 0, 6.28); ctx.fill();
+
+    // Natural wood knots
+    for (let i = 0; i < 6; i++) {
+      const x = rnd() * W, y = rnd() * H;
+      const r = 45 + rnd() * 55;
+      const rad = ctx.createRadialGradient(x, y, 0, x, y, r);
+      rad.addColorStop(0, 'rgba(80,50,30,0.34)');
+      rad.addColorStop(1, 'rgba(80,50,30,0)');
+      ctx.fillStyle = rad;
+      ctx.beginPath();
+      ctx.arc(x, y, r * 1.4, 0, Math.PI * 2);
+      ctx.fill();
     }
+
+    // 2. Printed Branding Ink Layer (Dark Forest Green & Deep Wood-Bronze)
+    ctx.save();
+    const inkGreen = 'rgba(13, 52, 22, 0.94)';
+    const inkMidGreen = 'rgba(20, 74, 32, 0.88)';
+    const inkBronze = 'rgba(68, 36, 14, 0.86)';
+    const inkFaint = 'rgba(14, 52, 22, 0.42)';
+
+    // Outer architectural double border inset cleanly away from veneer edges
+    const mx = 100, my = 84;
+    ctx.strokeStyle = inkFaint;
+    ctx.lineWidth = 4.5;
+    ctx.strokeRect(mx, my, W - mx * 2, H - my * 2);
+
+    ctx.strokeStyle = inkBronze;
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(mx + 14, my + 14, W - (mx + 14) * 2, H - (my + 14) * 2);
+
+    // Corner registration L-marks
+    const cm = 40;
+    ctx.strokeStyle = inkGreen;
+    ctx.lineWidth = 6;
+    [
+      [mx, my, 1, 1],
+      [W - mx, my, -1, 1],
+      [mx, H - my, 1, -1],
+      [W - mx, H - my, -1, -1],
+    ].forEach(([cx, cy, dx, dy]) => {
+      ctx.beginPath();
+      ctx.moveTo(cx, cy + dy * cm);
+      ctx.lineTo(cx, cy);
+      ctx.lineTo(cx + dx * cm, cy);
+      ctx.stroke();
+    });
+
+    // Top-Left: Existing Website Logo + Origin Stamp
+    const logoSize = 156;
+    const lx = mx + 52;
+    const ly = my + 44;
+    ctx.save();
+    ctx.fillStyle = 'rgba(248, 245, 239, 0.85)';
+    ctx.beginPath();
+    ctx.arc(lx + logoSize / 2, ly + logoSize / 2, logoSize / 2 + 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = inkGreen;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(lx + logoSize / 2, ly + logoSize / 2, logoSize / 2, 0, Math.PI * 2);
+    ctx.clip();
+    if (brandLogoImg) {
+      ctx.globalAlpha = 0.96;
+      ctx.drawImage(brandLogoImg, lx, ly, logoSize, logoSize);
+    } else {
+      ctx.fillStyle = '#144b20';
+      ctx.font = 'bold 80px Fraunces, Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('I', lx + logoSize / 2, ly + logoSize / 2 + 4);
+    }
+    ctx.restore();
+
+    ctx.fillStyle = inkGreen;
+    ctx.font = '700 29px Inter, Arial, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('EST. 2002', lx + logoSize + 28, ly + 56);
+    ctx.fillStyle = inkBronze;
+    ctx.font = '700 25px Inter, Arial, sans-serif';
+    ctx.fillText('TAMBAUR · SITAPUR', lx + logoSize + 28, ly + 96);
+    ctx.fillText('UTTAR PRADESH, INDIA', lx + logoSize + 28, ly + 130);
+
+    // Top-Right: Verified ISI & Indian Standards Stamp Block
+    const sx = W - mx - 440;
+    const sy = my + 48;
+    const sw = 392, sh = 156;
+    ctx.strokeStyle = inkGreen;
+    ctx.lineWidth = 4;
+    ctx.strokeRect(sx, sy, sw, sh);
+    ctx.fillStyle = 'rgba(18, 62, 28, 0.14)';
+    ctx.fillRect(sx, sy, sw, 48);
+    ctx.fillStyle = inkGreen;
+    ctx.font = '700 28px Inter, Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('ISI CERTIFIED', sx + sw / 2, sy + 33);
+    ctx.font = '700 26px Inter, Arial, sans-serif';
+    ctx.fillText('IS 303  ·  IS 710', sx + sw / 2, sy + 86);
+    ctx.fillText('IS 1659  ·  IS 2202', sx + sw / 2, sy + 118);
+    ctx.fillStyle = inkBronze;
+    ctx.font = '700 21px Inter, Arial, sans-serif';
+    ctx.fillText('E1 LOW EMISSION STANDARD', sx + sw / 2, sy + 145);
+
+    // Center Main Brand Print: INDICA PLYWOOD
+    const cy = H * 0.50;
+    ctx.strokeStyle = inkFaint;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(mx + 56, cy - 154);
+    ctx.lineTo(W - mx - 56, cy - 154);
+    ctx.moveTo(mx + 56, cy + 126);
+    ctx.lineTo(W - mx - 56, cy + 126);
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = inkBronze;
+    ctx.font = '700 28px Inter, Arial, sans-serif';
+    ctx.fillText('PREMIUM ARCHITECTURAL PLYWOOD & FLUSH DOORS', W / 2, cy - 106);
+
+    ctx.fillStyle = inkGreen;
+    ctx.font = '700 148px Fraunces, Georgia, serif';
+    ctx.fillText('INDICA PLYWOOD', W / 2, cy + 28);
+
+    ctx.fillStyle = inkMidGreen;
+    ctx.font = '700 34px Inter, Arial, sans-serif';
+    ctx.fillText('BUILT WITH PRECISION  ·  TRUSTED FOR YEARS', W / 2, cy + 92);
+
+    // Bottom Verified Series & Manufacturing Pillar Strip
+    const by = H - my - 152;
+    ctx.fillStyle = inkGreen;
+    ctx.font = '700 33px Fraunces, Georgia, serif';
+    ctx.fillText('MARINA   ·   IRONWOOD   ·   SKIRYDE   ·   GALAXY', W / 2, by + 26);
+
+    ctx.fillStyle = inkBronze;
+    ctx.font = '700 24px Inter, Arial, sans-serif';
+    ctx.fillText('ENGINEERED LAYUP   |   IN-HOUSE RESIN PLANT   |   CALIBRATED HOT PRESS', W / 2, by + 74);
+
+    // 3. Subtle Wood-Fiber Grain Overlay so print appears physically absorbed into timber
+    ctx.globalCompositeOperation = 'multiply';
+    for (let i = 0; i < 160; i++) {
+      ctx.strokeStyle = `rgba(110, 70, 38, ${0.035 + rnd() * 0.045})`;
+      ctx.lineWidth = 0.8 + rnd() * 1.4;
+      ctx.beginPath();
+      const gy = rnd() * H;
+      ctx.moveTo(0, gy);
+      ctx.bezierCurveTo(W * 0.35, gy + (rnd() - 0.5) * 30, W * 0.7, gy + (rnd() - 0.5) * 30, W, gy + (rnd() - 0.5) * 14);
+      ctx.stroke();
+    }
+    ctx.restore();
+    ctx.restore();
+  }
+
+  const brandedSheetRecords = [];
+  function makeWoodTexture(seed = 0) {
+    const c = document.createElement('canvas');
+    c.width = 1024;
+    c.height = 700;
+    paintBrandedWoodCanvas(c, seed);
     const tex = new THREE.CanvasTexture(c);
-    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.anisotropy = maxAniso;
+    tex.encoding = THREE.sRGBEncoding;
+    tex.needsUpdate = true;
+    brandedSheetRecords.push({ canvas: c, tex, seed });
     return tex;
+  }
+
+  let refreshQueued = false;
+  function refreshAllBrandedSheets() {
+    if (refreshQueued) return;
+    refreshQueued = true;
+    requestAnimationFrame(() => {
+      refreshQueued = false;
+      brandedSheetRecords.forEach(rec => {
+        paintBrandedWoodCanvas(rec.canvas, rec.seed);
+        rec.tex.needsUpdate = true;
+      });
+    });
+  }
+
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(refreshAllBrandedSheets);
   }
 
   // Edge (laminated layers) texture for sides
@@ -116,7 +415,7 @@ document.querySelectorAll('.reveal').forEach(el => io.observe(el));
     const c = document.createElement('canvas');
     c.width = 256; c.height = 32;
     const ctx = c.getContext('2d');
-    const colors = ['#3a1d10', '#7a3b1a', '#5a2d15', '#a8541f', '#3a1d10', '#7a3b1a', '#5a2d15'];
+    const colors = ['#a07149', '#e8c6a5', '#c99a72', '#e8c6a5', '#8c5e37', '#e8c6a5', '#c99a72'];
     const slice = 32 / colors.length;
     colors.forEach((col, i) => {
       ctx.fillStyle = col;
@@ -124,7 +423,7 @@ document.querySelectorAll('.reveal').forEach(el => io.observe(el));
     });
     // slight noise
     for (let i = 0; i < 600; i++) {
-      ctx.fillStyle = `rgba(0,0,0,${Math.random() * .25})`;
+      ctx.fillStyle = `rgba(0,0,0,${Math.random() * .2})`;
       ctx.fillRect(Math.random() * 256, Math.random() * 32, 1, 1);
     }
     return new THREE.CanvasTexture(c);
@@ -138,21 +437,22 @@ document.querySelectorAll('.reveal').forEach(el => io.observe(el));
 
   const SHEET_W = 2.8, SHEET_D = 1.9, SHEET_H = 0.13;
   const N = 6;
+  const sharedWoodTextures = [makeWoodTexture(-8), makeWoodTexture(4)];
   for (let i = 0; i < N; i++) {
-    const woodTex = makeWoodTexture((i - 3) * 4);
+    const woodTex = sharedWoodTextures[i % sharedWoodTextures.length];
     const topMat = new THREE.MeshStandardMaterial({
       map: woodTex,
-      roughness: 0.55,
-      metalness: 0.08,
-      emissive: new THREE.Color(0x2a1408),
-      emissiveIntensity: 0.35,
+      roughness: 0.58,
+      metalness: 0.06,
+      emissive: new THREE.Color(0x1e150d),
+      emissiveIntensity: 0.22,
     });
     const sideMat = new THREE.MeshStandardMaterial({
       map: edgeTex,
       roughness: 0.7,
       metalness: 0.05,
-      emissive: new THREE.Color(0x1a0d06),
-      emissiveIntensity: 0.4,
+      emissive: new THREE.Color(0x1e150d),
+      emissiveIntensity: 0.25,
     });
     // Order in BoxGeometry mat array: +x, -x, +y, -y, +z, -z
     const mats = [sideMat, sideMat, topMat, topMat.clone(), sideMat, sideMat];
@@ -180,7 +480,7 @@ document.querySelectorAll('.reveal').forEach(el => io.observe(el));
   }
   dustGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   const dustMat = new THREE.PointsMaterial({
-    color: 0xE8A75A, size: 0.035, transparent: true, opacity: 0.55,
+    color: 0xE8C6A5, size: 0.035, transparent: true, opacity: 0.65,
     blending: THREE.AdditiveBlending, depthWrite: false,
   });
   const dust = new THREE.Points(dustGeo, dustMat);
@@ -237,11 +537,17 @@ document.querySelectorAll('.reveal').forEach(el => io.observe(el));
   window.addEventListener('resize', onResize);
   onResize();
 
-  // Animate
+  // Animate (pause when hero scrolls offscreen to keep page scrolling smooth)
   const clock = new THREE.Clock();
   let entry = 0;
   let lastT = 0;
+  let heroVisible = true;
+  let rafId = 0;
   function animate() {
+    if (!heroVisible || document.hidden) {
+      rafId = 0;
+      return;
+    }
     const t = clock.getElapsedTime();
     const dt = Math.min(0.05, t - lastT);
     lastT = t;
@@ -279,57 +585,25 @@ document.querySelectorAll('.reveal').forEach(el => io.observe(el));
     dustGeo.attributes.position.needsUpdate = true;
 
     renderer.render(scene, camera);
-    requestAnimationFrame(animate);
+    rafId = requestAnimationFrame(animate);
+  }
+  const heroSection = document.getElementById('home');
+  if (heroSection && 'IntersectionObserver' in window) {
+    new IntersectionObserver(entries => {
+      heroVisible = entries[0].isIntersecting;
+      if (heroVisible && !rafId) {
+        lastT = clock.getElapsedTime();
+        rafId = requestAnimationFrame(animate);
+      }
+    }, { threshold: 0.02 }).observe(heroSection);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && heroVisible && !rafId) {
+        lastT = clock.getElapsedTime();
+        rafId = requestAnimationFrame(animate);
+      }
+    });
   }
   animate();
-  if (location.hostname === 'localhost' || location.hostname.endsWith('.exe.xyz')) {
-    window.__DBG = { scene, camera, group, sheets, renderer };
-  }
-})();
-
-
-/* ============ THEME TOGGLE (day/night) ============ */
-(function(){
-  const root = document.documentElement;
-  const btn = document.getElementById('themeToggle');
-  if(!btn) return;
-  const saved = localStorage.getItem('indica-theme');
-  if(saved) root.setAttribute('data-theme', saved);
-  btn.addEventListener('click', () => {
-    const cur = root.getAttribute('data-theme') === 'day' ? '' : 'day';
-    if(cur) root.setAttribute('data-theme', cur); else root.removeAttribute('data-theme');
-    localStorage.setItem('indica-theme', cur);
-  });
-})();
-
-/* ============ PALETTE SWITCHER ============ */
-(function(){
-  const root = document.documentElement;
-  const btn  = document.getElementById('paletteToggle');
-  const pop  = document.getElementById('palettePop');
-  if(!btn || !pop) return;
-  const swatches = pop.querySelectorAll('.sw');
-  const saved = localStorage.getItem('indica-palette') || 'amber';
-  apply(saved);
-  function apply(name){
-    if(name && name !== 'amber') root.setAttribute('data-palette', name);
-    else root.removeAttribute('data-palette');
-    swatches.forEach(s => s.classList.toggle('active', s.dataset.palette === (name||'amber')));
-  }
-  btn.addEventListener('click', e => {
-    e.stopPropagation();
-    pop.classList.toggle('open');
-  });
-  swatches.forEach(s => s.addEventListener('click', () => {
-    const name = s.dataset.palette;
-    apply(name);
-    localStorage.setItem('indica-palette', name);
-    setTimeout(()=>pop.classList.remove('open'), 220);
-  }));
-  document.addEventListener('click', e => {
-    if(!pop.contains(e.target) && e.target !== btn) pop.classList.remove('open');
-  });
-  document.addEventListener('keydown', e => { if(e.key==='Escape') pop.classList.remove('open'); });
 })();
 
 /* ============ PRODUCT CARD CURSOR SHIMMER ============ */
@@ -363,6 +637,7 @@ document.querySelectorAll('.reveal').forEach(el => io.observe(el));
   const progEl  = wrap.querySelector('.sc-prog i');
   const sgs     = wrap.querySelectorAll('.stage-svg .sg');
   const dots    = wrap.querySelectorAll('.sc-dot');
+  const pills   = wrap.querySelectorAll('.stage-pill');
   const prevBtn = wrap.querySelector('.sc-prev');
   const nextBtn = wrap.querySelector('.sc-next');
   const playBtn = wrap.querySelector('.sc-play');
@@ -384,6 +659,10 @@ document.querySelectorAll('.reveal').forEach(el => io.observe(el));
     current = n;
     sgs.forEach((g, i) => g.classList.toggle('active', i === n));
     dots.forEach((d, i) => d.classList.toggle('active', i === n));
+    pills.forEach((p, i) => {
+      p.classList.toggle('active', i === n);
+      p.setAttribute('aria-selected', i === n ? 'true' : 'false');
+    });
     const sp = steps[n];
     numEl.textContent = String(n+1).padStart(2,'0') + ' / 07';
     const slideOut = forward ? 'translateX(-18px)' : 'translateX(18px)';
@@ -393,8 +672,8 @@ document.querySelectorAll('.reveal').forEach(el => io.observe(el));
     titleEl.style.transform = slideOut;
     bodyEl.style.transform = slideOut;
     setTimeout(() => {
-      titleEl.innerHTML = sp.dataset.title;
-      bodyEl.innerHTML  = sp.dataset.body;
+      titleEl.textContent = sp.dataset.title || '';
+      bodyEl.textContent  = sp.dataset.body || '';
       titleEl.style.transform = slideIn;
       bodyEl.style.transform  = slideIn;
       // force reflow then animate in
@@ -421,6 +700,11 @@ document.querySelectorAll('.reveal').forEach(el => io.observe(el));
   nextBtn.addEventListener('click', () => { setStep(current + 1, 1); resetTimer(); });
   dots.forEach(d => d.addEventListener('click', () => {
     const i = parseInt(d.dataset.i,10);
+    setStep(i, i > current ? 1 : -1);
+    resetTimer();
+  }));
+  pills.forEach(p => p.addEventListener('click', () => {
+    const i = parseInt(p.dataset.i,10);
     setStep(i, i > current ? 1 : -1);
     resetTimer();
   }));
@@ -480,164 +764,78 @@ document.querySelectorAll('.reveal').forEach(el => io.observe(el));
 })();
 
 
-/* ============ ANIMATED PRODUCT POSTERS ============ */
-(function(){
-  const POSTERS = {
-    marina: `
-      <svg class="poster" viewBox="0 0 600 360" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-        <defs>
-          <linearGradient id="pmW" x1="0" x2="1"><stop offset="0" stop-color="#0a3a55"/><stop offset="1" stop-color="#1a5d7a"/></linearGradient>
-          <linearGradient id="pmSky" x1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a1d10"/><stop offset="1" stop-color="#7a3b1a"/></linearGradient>
-        </defs>
-        <rect width="600" height="360" fill="url(#pmSky)"/>
-        <g class="sun"><circle cx="450" cy="120" r="40" fill="#3fb44a" opacity=".55"/><circle cx="450" cy="120" r="22" fill="#f3b56b"/></g>
-        <rect y="200" width="600" height="160" fill="url(#pmW)" opacity=".88"/>
-        <g class="waves" stroke="#3fb44a" fill="none" stroke-width="1.6" opacity=".7">
-          <path class="w1" d="M-100 230 q 50 -14 100 0 t 100 0 t 100 0 t 100 0 t 100 0 t 100 0"/>
-          <path class="w2" d="M-100 258 q 50 -16 100 0 t 100 0 t 100 0 t 100 0 t 100 0 t 100 0" opacity=".6"/>
-          <path class="w3" d="M-100 290 q 50 -18 100 0 t 100 0 t 100 0 t 100 0 t 100 0 t 100 0" opacity=".4"/>
-        </g>
-        <g class="drops" fill="#3fb44a">
-          <circle class="d d1" cx="120" cy="60" r="2"/>
-          <circle class="d d2" cx="220" cy="40" r="1.6"/>
-          <circle class="d d3" cx="320" cy="80" r="2.2"/>
-          <circle class="d d4" cx="180" cy="100" r="1.4"/>
-          <circle class="d d5" cx="380" cy="50" r="2"/>
-        </g>
-      </svg>`,
-    ironwood: `
-      <svg class="poster" viewBox="0 0 600 360" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-        <defs><linearGradient id="piG" x1="0" x2="1"><stop offset="0" stop-color="#2e1a0c"/><stop offset="1" stop-color="#a1561e"/></linearGradient></defs>
-        <rect width="600" height="360" fill="url(#piG)"/>
-        <g class="rings" fill="none" stroke="#3fb44a" stroke-width="1.2">
-          <ellipse class="rg r1" cx="300" cy="180" rx="60" ry="40" opacity=".7"/>
-          <ellipse class="rg r2" cx="300" cy="180" rx="110" ry="72" opacity=".55"/>
-          <ellipse class="rg r3" cx="300" cy="180" rx="170" ry="110" opacity=".4"/>
-          <ellipse class="rg r4" cx="300" cy="180" rx="240" ry="160" opacity=".28"/>
-          <ellipse class="rg r5" cx="300" cy="180" rx="320" ry="210" opacity=".18"/>
-        </g>
-        <circle cx="300" cy="180" r="4" fill="#3fb44a"/>
-      </svg>`,
-    skyride: `
-      <svg class="poster" viewBox="0 0 600 360" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-        <defs><linearGradient id="psG" x1="0" x2="0" y2="1"><stop offset="0" stop-color="#1a0d22"/><stop offset="1" stop-color="#3b2412"/></linearGradient></defs>
-        <rect width="600" height="360" fill="url(#psG)"/>
-        <g class="stars">
-          ${Array.from({length:60},(_,i)=>{const x=Math.random()*600,y=Math.random()*360,r=Math.random()*1.2+.4,d=(Math.random()*4).toFixed(2);return `<circle class="st" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r.toFixed(2)}" fill="#3fb44a" style="animation-delay:${d}s"/>`}).join('')}
-        </g>
-        <g class="shoot">
-          <line class="sh sh1" x1="-60" y1="80" x2="40" y2="110" stroke="#3fb44a" stroke-width="1.4"/>
-          <line class="sh sh2" x1="-60" y1="160" x2="60" y2="200" stroke="#f3b56b" stroke-width="1.2"/>
-        </g>
-      </svg>`,
-    flushdoor: `
-      <svg class="poster" viewBox="0 0 600 360" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-        <defs><linearGradient id="pfdG" x1="0" x2="1" y2="1"><stop offset="0" stop-color="#2b1608"/><stop offset="1" stop-color="#8b4a1f"/></linearGradient></defs>
-        <rect width="600" height="360" fill="url(#pfdG)"/>
-        <g class="door-wrap">
-          <rect class="door" x="220" y="40" width="180" height="300" rx="4" fill="#5a2d15" stroke="#3fb44a" stroke-width="1.5"/>
-          <rect x="235" y="55" width="150" height="270" rx="2" fill="none" stroke="#3fb44a" stroke-width=".6" opacity=".4"/>
-          <path class="grain" d="M240 70v260M260 70v260M280 70v260M300 70v260M320 70v260M340 70v260M360 70v260M380 70v260" stroke="#3a1e10" stroke-width=".8" opacity=".4"/>
-          <circle class="knob" cx="376" cy="190" r="4" fill="#3fb44a"/>
-        </g>
-        <g class="light">
-          <path d="M0 0 L600 0 L600 360 L0 360 Z" fill="none"/>
-          <rect class="sweep" x="-200" y="-50" width="160" height="500" fill="#3fb44a" opacity=".12" transform="skewX(-20)"/>
-        </g>
-      </svg>`,
-    ironwooddoor: `
-      <svg class="poster" viewBox="0 0 600 360" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-        <defs><linearGradient id="pidG" x1="0" x2="1" y2="1"><stop offset="0" stop-color="#3a1a08"/><stop offset="1" stop-color="#b06228"/></linearGradient></defs>
-        <rect width="600" height="360" fill="url(#pidG)"/>
-        <g class="layers">
-          <rect class="ly" x="60" y="60"  width="480" height="40" fill="#7a3b1a" opacity=".85"/>
-          <rect class="ly" x="60" y="108" width="480" height="40" fill="#9a4c20" opacity=".85"/>
-          <rect class="ly" x="60" y="156" width="480" height="40" fill="#7a3b1a" opacity=".85"/>
-          <rect class="ly" x="60" y="204" width="480" height="40" fill="#9a4c20" opacity=".85"/>
-          <rect class="ly" x="60" y="252" width="480" height="40" fill="#7a3b1a" opacity=".85"/>
-        </g>
-        <g class="grainH" stroke="#3fb44a" stroke-width=".4" opacity=".4">
-          <path d="M60 80h480M60 128h480M60 176h480M60 224h480M60 272h480"/>
-        </g>
-      </svg>`,
-    pfdoor: `
-      <svg class="poster" viewBox="0 0 600 360" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-        <defs><linearGradient id="ppfG" x1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f1208"/><stop offset="1" stop-color="#6f3a18"/></linearGradient></defs>
-        <rect width="600" height="360" fill="url(#ppfG)"/>
-        <g class="ripples" fill="none" stroke="#3fb44a">
-          <circle class="rp" cx="180" cy="180" r="20" stroke-width="1.4"/>
-          <circle class="rp" cx="180" cy="180" r="60" stroke-width="1.1" opacity=".7"/>
-          <circle class="rp" cx="180" cy="180" r="110" stroke-width=".9" opacity=".5"/>
-          <circle class="rp2" cx="420" cy="220" r="18" stroke-width="1.4"/>
-          <circle class="rp2" cx="420" cy="220" r="56" stroke-width="1.1" opacity=".7"/>
-          <circle class="rp2" cx="420" cy="220" r="100" stroke-width=".8" opacity=".45"/>
-        </g>
-        <g class="droplets" fill="#3fb44a">
-          <ellipse class="dp" cx="180" cy="100" rx="4" ry="6"/>
-          <ellipse class="dp dp2" cx="420" cy="140" rx="4" ry="6"/>
-        </g>
-      </svg>`,
-    blockboard: `
-      <svg class="poster" viewBox="0 0 600 360" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-        <defs><linearGradient id="pbbG" x1="0" x2="1" y2="1"><stop offset="0" stop-color="#321a0c"/><stop offset="1" stop-color="#9a5526"/></linearGradient></defs>
-        <rect width="600" height="360" fill="url(#pbbG)"/>
-        <g class="battens">
-          ${Array.from({length:14},(_,i)=>{const x=20+i*42;return `<rect class="bt" x="${x}" y="60" width="32" height="240" fill="#7a3b1a" stroke="#3fb44a" stroke-width=".7" style="animation-delay:${(i*.08).toFixed(2)}s"/>`}).join('')}
-        </g>
-        <rect x="10" y="54" width="580" height="4" fill="#3fb44a" opacity=".5"/>
-        <rect x="10" y="302" width="580" height="4" fill="#3fb44a" opacity=".5"/>
-      </svg>`,
-    flexi: `
-      <svg class="poster" viewBox="0 0 600 360" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-        <defs><linearGradient id="pflG" x1="0" x2="1" y2="1"><stop offset="0" stop-color="#2a1608"/><stop offset="1" stop-color="#bf7032"/></linearGradient></defs>
-        <rect width="600" height="360" fill="url(#pflG)"/>
-        <g class="flex" fill="none" stroke="#3fb44a" stroke-width="2">
-          <path class="fx fx1" d="M40 180 Q 200 60 300 180 T 560 180" opacity=".9"/>
-          <path class="fx fx2" d="M40 200 Q 200 80 300 200 T 560 200" opacity=".6"/>
-          <path class="fx fx3" d="M40 220 Q 200 100 300 220 T 560 220" opacity=".4"/>
-          <path class="fx fx4" d="M40 160 Q 200 40 300 160 T 560 160" opacity=".5"/>
-        </g>
-      </svg>`
-  };
-
-  document.querySelectorAll('.product[data-poster]').forEach(card => {
-    const key = card.getAttribute('data-poster');
-    const svg = POSTERS[key];
-    const img = card.querySelector('.product-img');
-    if(!svg || !img) return;
-    img.insertAdjacentHTML('afterbegin', svg);
-  });
-})();
-
-
-/* ============ ENQUIRE NOW MODAL ============ */
+/* ============ ENQUIRE NOW POPUP (MODAL) ============ */
 (function(){
   const modal = document.getElementById('enquireModal');
   if(!modal) return;
   const form = document.getElementById('enquireForm');
-  let opened = false;
+  const successView = document.getElementById('enquireSuccessView');
+  const submitBtn = document.getElementById('modalSubmitBtn');
+  const resetBtn = document.getElementById('modalResetBtn');
+  const charCountEl = document.getElementById('modalCharCount');
 
+  // Input elements
+  const nameInput = document.getElementById('modalName');
+  const emailInput = document.getElementById('modalEmail');
+  const phoneInput = document.getElementById('modalPhone');
+  const companyInput = document.getElementById('modalCompany');
+  const subjectSelect = document.getElementById('modalSubject');
+  const locationInput = document.getElementById('modalLocation');
+  const messageInput = document.getElementById('modalMessage');
+
+  let opened = false;
   let lastFocused = null;
   const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
-  function open(){
+  function open(interestValue){
+    if(interestValue && subjectSelect){
+      const valLower = interestValue.toLowerCase();
+      for(let opt of subjectSelect.options){
+        if(opt.value.toLowerCase().includes(valLower) || opt.textContent.toLowerCase().includes(valLower)){
+          subjectSelect.value = opt.value;
+          break;
+        }
+      }
+    }
     if(opened) return;
     opened = true;
     lastFocused = document.activeElement;
     modal.classList.add('open');
     modal.setAttribute('aria-hidden','false');
     document.body.classList.add('modal-open');
-    setTimeout(()=>{ const f = modal.querySelector('input'); if(f) f.focus(); }, 350);
+    setTimeout(()=>{
+      if(nameInput) nameInput.focus();
+    }, 280);
   }
+
   function close(){
     modal.classList.remove('open');
     modal.setAttribute('aria-hidden','true');
     document.body.classList.remove('modal-open');
     opened = false;
+    try {
+      sessionStorage.setItem(POPUP_STORAGE_KEY, 'true');
+    } catch (_) {}
     if(lastFocused && typeof lastFocused.focus === 'function') lastFocused.focus();
   }
 
-  modal.addEventListener('click', e=>{ if(e.target.matches('[data-close]')) close(); });
+  // Close modal on clicking backdrop or any close button
+  modal.addEventListener('click', e => {
+    if (e.target.closest('[data-close]') || e.target.closest('.enquire-close')) {
+      e.preventDefault();
+      close();
+    }
+  });
+
+  // Explicit event binding on all close buttons
+  const closeElements = modal.querySelectorAll('.enquire-close, [data-close]');
+  closeElements.forEach(btn => {
+    btn.addEventListener('click', e => {
+      e.preventDefault();
+      close();
+    });
+  });
+
   document.addEventListener('keydown', e=>{
     if(!modal.classList.contains('open')) return;
     if(e.key === 'Escape'){ close(); return; }
@@ -650,49 +848,656 @@ document.querySelectorAll('.reveal').forEach(el => io.observe(el));
     }
   });
 
-  if(form){
-    form.addEventListener('submit', e=>{
-      e.preventDefault();
-      const btn = form.querySelector('button[type="submit"]');
-      if(btn){ btn.innerHTML = 'Thank you ✓'; btn.disabled = true; }
-      setTimeout(close, 1400);
+  // Live character counter
+  if(messageInput && charCountEl){
+    messageInput.addEventListener('input', ()=>{
+      const len = messageInput.value.length;
+      charCountEl.textContent = `${len} char${len === 1 ? '' : 's'}`;
     });
   }
 
-  // Side tab opens the modal
-  const tab = document.getElementById('enquireTab');
-  if(tab) tab.addEventListener('click', ()=>open());
+  // Field validation definitions
+  const fields = [
+    { el: nameInput, groupId: 'modalGroup-name', validator: val => val && val.trim().length >= 2 },
+    { el: emailInput, groupId: 'modalGroup-email', validator: val => /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/.test((val||'').trim()) },
+    { el: phoneInput, groupId: 'modalGroup-phone', validator: val => { const d = (val||'').replace(/[\s\-\(\)\+\.]/g, ''); return d.length >= 10 && /^\d+$/.test(d); } },
+    { el: subjectSelect, groupId: 'modalGroup-subject', validator: val => val && val.trim() !== '' },
+    { el: locationInput, groupId: 'modalGroup-location', validator: val => val && val.trim().length >= 2 },
+    { el: messageInput, groupId: 'modalGroup-message', validator: val => val && val.trim().length >= 10 }
+  ];
 
-  // Expose for nav links
-  window.openEnquireModal = open;
-
-  function openWithInterest(value){
-    const sel = modal.querySelector('select[name="interest"]');
-    if(sel && value){
-      const opt = [...sel.options].find(o=>o.value===value || o.textContent===value);
-      if(opt) sel.value = opt.value;
-    }
-    open();
+  function validateField(f){
+    const group = document.getElementById(f.groupId);
+    if(!group || !f.el) return true;
+    const valid = f.validator(f.el.value);
+    group.classList.toggle('has-error', !valid);
+    return valid;
   }
 
-  // Contact-tag buttons
-  const ctEnq = document.getElementById('ctEnquire');
-  const ctDeal = document.getElementById('ctDealer');
-  if(ctEnq) ctEnq.addEventListener('click', e=>{ e.preventDefault(); openWithInterest(); });
-  if(ctDeal) ctDeal.addEventListener('click', e=>{ e.preventDefault(); openWithInterest('Dealership Enquiry'); });
-
-  // 'Become a Dealer' primary buttons
-  document.querySelectorAll('a.btn').forEach(a=>{
-    if(a.textContent.trim().toLowerCase().startsWith('become a dealer')){
-      a.addEventListener('click', e=>{ e.preventDefault(); openWithInterest('Dealership Enquiry'); });
+  fields.forEach(f => {
+    if(!f.el) return;
+    f.el.addEventListener('blur', ()=>{
+      if(f.el.value.trim() !== '') validateField(f);
+    });
+    f.el.addEventListener('input', ()=>{
+      const group = document.getElementById(f.groupId);
+      if(group && group.classList.contains('has-error')) validateField(f);
+    });
+    if(f.el.tagName === 'SELECT'){
+      f.el.addEventListener('change', ()=> validateField(f));
     }
   });
-  // 'Request Quote' nav CTA -> open modal directly
-  document.querySelectorAll('a.btn-cta').forEach(a=>{
-    a.addEventListener('click', e=>{ e.preventDefault(); open(); });
+
+  // Security helpers: strip control chars, clamp input length, crypto ref ID
+  function cleanInput(v, maxLen) {
+    return String(v || '').replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '').trim().slice(0, maxLen);
+  }
+  function makeSecureRef() {
+    if (window.crypto && window.crypto.getRandomValues) {
+      const buf = new Uint32Array(1);
+      window.crypto.getRandomValues(buf);
+      return '#IND-2026-' + String(10000 + (buf[0] % 90000));
+    }
+    return '#IND-2026-' + Math.floor(10000 + Math.random() * 90000);
+  }
+
+  let lastModalSubmitAt = 0;
+  // Form submission handler
+  if(form){
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      if (Date.now() - lastModalSubmitAt < 3000) return;
+      let isValid = true;
+      let firstInvalid = null;
+
+      fields.forEach(f => {
+        const ok = validateField(f);
+        if(!ok){
+          isValid = false;
+          if(!firstInvalid) firstInvalid = f.el;
+        }
+      });
+
+      if(!isValid){
+        if(firstInvalid) firstInvalid.focus();
+        return;
+      }
+      lastModalSubmitAt = Date.now();
+
+      // Submit loading state
+      if(submitBtn){
+        submitBtn.classList.add('is-loading');
+        submitBtn.disabled = true;
+        const btnText = submitBtn.querySelector('.enq-btn-text');
+        if(btnText) btnText.textContent = 'Submitting...';
+      }
+
+      const payload = {
+        name: cleanInput(nameInput.value, 100),
+        email: cleanInput(emailInput.value, 150),
+        phone: cleanInput(phoneInput.value, 24),
+        company: companyInput ? cleanInput(companyInput.value, 120) : '',
+        subject: cleanInput(subjectSelect.value, 120),
+        location: cleanInput(locationInput.value, 120),
+        message: cleanInput(messageInput.value, 1500)
+      };
+
+      // Reference code
+      const refCode = makeSecureRef();
+
+      // Dispatch Email directly to Indica Plywood (plyindica@gmail.com)
+      await window.sendIndicaEnquiryMail(payload, refCode, 'Popup Enquiry Modal');
+
+      // Reset form so it is fresh & new ("form new hojae")
+      form.reset();
+      if(charCountEl) charCountEl.textContent = '0 chars';
+      fields.forEach(f => {
+        const group = document.getElementById(f.groupId);
+        if(group) group.classList.remove('has-error');
+      });
+
+      // Populate success card
+      const refEl = document.getElementById('modalRefCode');
+      const nameEl = document.getElementById('modalSuccessName');
+      const sumSub = document.getElementById('modalSumSubject');
+      const sumLoc = document.getElementById('modalSumLocation');
+      const sumCon = document.getElementById('modalSumContact');
+      const waBtn = document.getElementById('modalWhatsappBtn');
+
+      if(refEl) refEl.textContent = `Ref: ${refCode}`;
+      if(nameEl) nameEl.textContent = payload.name;
+      if(sumSub) sumSub.textContent = payload.subject;
+      if(sumLoc) sumLoc.textContent = payload.location;
+      if(sumCon) sumCon.textContent = `${payload.email} · ${payload.phone}`;
+
+      if(waBtn){
+        const text = encodeURIComponent(`Hi Indica Plywood, I just submitted an enquiry.\nRef: ${refCode}\nName: ${payload.name}\nInterest: ${payload.subject}\nLocation: ${payload.location}`);
+        waBtn.href = `https://wa.me/918810886168?text=${text}`;
+      }
+
+      // Transition to success view
+      form.hidden = true;
+      if(successView) successView.hidden = false;
+
+      if(submitBtn){
+        submitBtn.classList.remove('is-loading');
+        submitBtn.disabled = false;
+        const btnText = submitBtn.querySelector('.enq-btn-text');
+        if(btnText) btnText.textContent = 'Submit Enquiry';
+      }
+    });
+  }
+
+  // Reset form handler
+  if(resetBtn){
+    resetBtn.addEventListener('click', ()=>{
+      if(form) form.reset();
+      if(charCountEl) charCountEl.textContent = '0 chars';
+      fields.forEach(f => {
+        const group = document.getElementById(f.groupId);
+        if(group) group.classList.remove('has-error');
+      });
+      if(form) form.hidden = false;
+      if(successView) successView.hidden = true;
+      if(nameInput) nameInput.focus();
+    });
+  }
+
+  // ==========================================================
+  // AUTOMATIC ENQUIRY POPUP (CenturyPly Style)
+  // Shows after 1 second on first visit in current session
+  // ==========================================================
+  const POPUP_STORAGE_KEY = 'indica_enquiry_popup_seen';
+
+  function triggerAutoPopup(){
+    try {
+      if(sessionStorage.getItem(POPUP_STORAGE_KEY)){
+        return; // Already shown or dismissed in this browser session
+      }
+    } catch(e) {}
+
+    setTimeout(() => {
+      try {
+        if(!sessionStorage.getItem(POPUP_STORAGE_KEY)){
+          open();
+          sessionStorage.setItem(POPUP_STORAGE_KEY, 'true');
+        }
+      } catch(e) {
+        open();
+      }
+    }, 1000);
+  }
+
+  // Trigger auto popup after 1 second
+  if(document.readyState === 'complete' || document.readyState === 'interactive'){
+    triggerAutoPopup();
+  } else {
+    document.addEventListener('DOMContentLoaded', triggerAutoPopup);
+  }
+
+  // Header button & in-page enquiry links also trigger the popup when clicked
+  const headerBtn = document.getElementById('headerEnquireBtn');
+  if(headerBtn){
+    headerBtn.addEventListener('click', e => {
+      e.preventDefault();
+      open();
+    });
+  }
+
+  document.querySelectorAll('.open-enquire-link').forEach(link => {
+    link.addEventListener('click', e => {
+      e.preventDefault();
+      open();
+    });
   });
-  // All '.link-arrow' Enquire links on product cards
-  document.querySelectorAll('a.link-arrow[href="#contact"]').forEach(a=>{
-    a.addEventListener('click', e=>{ e.preventDefault(); open(); });
-  });
+
+  const fcbBtn = document.getElementById('fcbEnquiryBtn');
+  if(fcbBtn){
+    fcbBtn.addEventListener('click', e => {
+      e.preventDefault();
+      open();
+    });
+  }
+
+  window.openEnquireModal = open;
+  window.closeEnquireModal = close;
 })();
+
+/* ============ IN-PAGE ENQUIRY FORM CONTROLLER ============ */
+(function initInpageEnquiryForm(){
+  const form = document.getElementById('contactForm');
+  if(!form) return;
+
+  const successCard = document.getElementById('contactSuccessCard');
+  const submitBtn = document.getElementById('inpageSubmitBtn');
+  const resetBtn = document.getElementById('inpageResetBtn');
+  const charCountEl = document.getElementById('inpageCharCount');
+
+  const nameInput = document.getElementById('inpageName');
+  const emailInput = document.getElementById('inpageEmail');
+  const phoneInput = document.getElementById('inpagePhone');
+  const companyInput = document.getElementById('inpageCompany');
+  const subjectSelect = document.getElementById('inpageSubject');
+  const locationInput = document.getElementById('inpageLocation');
+  const messageInput = document.getElementById('inpageMessage');
+
+  // Character counter
+  if(messageInput && charCountEl){
+    messageInput.addEventListener('input', () => {
+      const len = messageInput.value.length;
+      charCountEl.textContent = `${len} char${len === 1 ? '' : 's'}`;
+    });
+  }
+
+  // Field validation rules
+  const fields = [
+    { el: nameInput, groupId: 'inpageGroup-name', validator: val => val && val.trim().length >= 2 },
+    { el: emailInput, groupId: 'inpageGroup-email', validator: val => /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/.test((val||'').trim()) },
+    { el: phoneInput, groupId: 'inpageGroup-phone', validator: val => { const d = (val||'').replace(/[\s\-\(\)\+\.]/g, ''); return d.length >= 10 && /^\d+$/.test(d); } },
+    { el: subjectSelect, groupId: 'inpageGroup-subject', validator: val => val && val.trim() !== '' },
+    { el: locationInput, groupId: 'inpageGroup-location', validator: val => val && val.trim().length >= 2 },
+    { el: messageInput, groupId: 'inpageGroup-message', validator: val => val && val.trim().length >= 10 }
+  ];
+
+  function validateField(f){
+    const group = document.getElementById(f.groupId);
+    if(!group || !f.el) return true;
+    const ok = f.validator(f.el.value);
+    group.classList.toggle('has-error', !ok);
+    return ok;
+  }
+
+  fields.forEach(f => {
+    if(!f.el) return;
+    f.el.addEventListener('blur', () => {
+      if(f.el.value.trim() !== '') validateField(f);
+    });
+    f.el.addEventListener('input', () => {
+      const group = document.getElementById(f.groupId);
+      if(group && group.classList.contains('has-error')) validateField(f);
+    });
+    if(f.el.tagName === 'SELECT'){
+      f.el.addEventListener('change', () => validateField(f));
+    }
+  });
+
+  let lastInpageSubmitAt = 0;
+  function cleanInpageVal(v, maxLen) {
+    return String(v || '').replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '').trim().slice(0, maxLen);
+  }
+
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    if (Date.now() - lastInpageSubmitAt < 3000) return;
+    let isValid = true;
+    let firstInvalid = null;
+
+    fields.forEach(f => {
+      const ok = validateField(f);
+      if(!ok){
+        isValid = false;
+        if(!firstInvalid) firstInvalid = f.el;
+      }
+    });
+
+    if(!isValid){
+      if(firstInvalid) firstInvalid.focus();
+      return;
+    }
+    lastInpageSubmitAt = Date.now();
+
+    // Submit loading state
+    if(submitBtn){
+      submitBtn.classList.add('is-loading');
+      submitBtn.disabled = true;
+      const btnText = submitBtn.querySelector('.btn-text');
+      if(btnText) btnText.textContent = 'Submitting Enquiry...';
+    }
+
+    const payload = {
+      name: cleanInpageVal(nameInput.value, 100),
+      email: cleanInpageVal(emailInput.value, 150),
+      phone: cleanInpageVal(phoneInput.value, 24),
+      company: companyInput ? cleanInpageVal(companyInput.value, 120) : '',
+      subject: cleanInpageVal(subjectSelect.value, 120),
+      location: cleanInpageVal(locationInput.value, 120),
+      message: cleanInpageVal(messageInput.value, 1500)
+    };
+
+    let randPart = Math.floor(10000 + Math.random() * 90000);
+    if (window.crypto && window.crypto.getRandomValues) {
+      const b = new Uint32Array(1);
+      window.crypto.getRandomValues(b);
+      randPart = 10000 + (b[0] % 90000);
+    }
+    const refCode = '#IND-2026-' + randPart;
+
+    // Dispatch Email directly to Indica Plywood (plyindica@gmail.com)
+    await window.sendIndicaEnquiryMail(payload, refCode, 'Become a Dealer / Contact Form');
+
+    // Reset form so it is fresh & new ("form new hojae")
+    form.reset();
+    if(charCountEl) charCountEl.textContent = '0 chars';
+    fields.forEach(f => {
+      const group = document.getElementById(f.groupId);
+      if(group) group.classList.remove('has-error');
+    });
+
+    // Populate success card
+    const refEl = document.getElementById('inpageRefCode');
+    const nameEl = document.getElementById('inpageSuccessName');
+    const sumSub = document.getElementById('inpageSumSubject');
+    const sumLoc = document.getElementById('inpageSumLocation');
+    const sumCon = document.getElementById('inpageSumContact');
+    const waBtn = document.getElementById('inpageWhatsappBtn');
+
+    if(refEl) refEl.textContent = `Ref: ${refCode}`;
+    if(nameEl) nameEl.textContent = payload.name;
+    if(sumSub) sumSub.textContent = payload.subject;
+    if(sumLoc) sumLoc.textContent = payload.location;
+    if(sumCon) sumCon.textContent = `${payload.email} · ${payload.phone}`;
+
+    if(waBtn){
+      const text = encodeURIComponent(`Hi Indica Plywood, I have submitted an enquiry on your website.\nRef: ${refCode}\nName: ${payload.name}\nInterest: ${payload.subject}\nLocation: ${payload.location}`);
+      waBtn.href = `https://wa.me/918810886168?text=${text}`;
+    }
+
+    // Hide form, show success card
+    form.hidden = true;
+    if(successCard) {
+      successCard.hidden = false;
+      successCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+
+    if(submitBtn){
+      submitBtn.classList.remove('is-loading');
+      submitBtn.disabled = false;
+      const btnText = submitBtn.querySelector('.btn-text');
+      if(btnText) btnText.textContent = 'Submit Enquiry';
+    }
+  });
+
+  // Reset in-page form
+  if(resetBtn){
+    resetBtn.addEventListener('click', () => {
+      form.reset();
+      if(charCountEl) charCountEl.textContent = '0 chars';
+      fields.forEach(f => {
+        const group = document.getElementById(f.groupId);
+        if(group) group.classList.remove('has-error');
+      });
+      form.hidden = false;
+      if(successCard) successCard.hidden = true;
+      if(nameInput) nameInput.focus();
+    });
+  }
+
+  // Smooth scroll & focus helper for in-page enquiry
+  function scrollToInpageEnquiry(interestValue){
+    const target = document.getElementById('contact');
+    if(target){
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if(interestValue && subjectSelect){
+        const valLower = interestValue.toLowerCase();
+        for(let opt of subjectSelect.options){
+          if(opt.value.toLowerCase().includes(valLower) || opt.textContent.toLowerCase().includes(valLower)){
+            subjectSelect.value = opt.value;
+            break;
+          }
+        }
+      }
+      setTimeout(() => {
+        if(nameInput) nameInput.focus();
+      }, 550);
+    }
+  }
+
+  // In-page contact tags
+  const ctEnq = document.getElementById('ctEnquire');
+  const ctDeal = document.getElementById('ctDealer');
+  if(ctEnq) ctEnq.addEventListener('click', e => { e.preventDefault(); scrollToInpageEnquiry(); });
+  if(ctDeal) ctDeal.addEventListener('click', e => { e.preventDefault(); scrollToInpageEnquiry('Dealership Enquiry'); });
+
+  // 'Become a Dealer' buttons
+  document.querySelectorAll('a.btn, a.dealer-cta').forEach(a=>{
+    if(a.textContent.trim().toLowerCase().includes('become a dealer')){
+      a.addEventListener('click', e=>{ e.preventDefault(); scrollToInpageEnquiry('Dealership Enquiry'); });
+    }
+  });
+
+  // Product cards Enquire links
+  document.querySelectorAll('a.link-arrow[href="#contact"]').forEach(a=>{
+    a.addEventListener('click', e=>{ e.preventDefault(); scrollToInpageEnquiry(); });
+  });
+
+  window.scrollToInpageEnquiry = scrollToInpageEnquiry;
+})();
+
+  // ============ PRESENCE MAP INTERACTIVE TOOLTIP & HIGHLIGHTS ============
+  (function initPresenceMap(){
+    const mapWrap = document.querySelector('.india-map-wrap');
+    const tooltip = document.getElementById('mapTooltip');
+    const tooltipState = document.getElementById('tooltipState');
+    const tooltipDesc = document.getElementById('tooltipDesc');
+    if(!mapWrap || !tooltip) return;
+
+    const pinGroups = mapWrap.querySelectorAll('.destination-node, .pin-group, .central-indica-hub');
+    const statePaths = mapWrap.querySelectorAll('.map-state');
+
+    function showTooltip(stateName, desc, clientX, clientY){
+      if(!stateName) return;
+      tooltipState.textContent = stateName;
+      tooltipDesc.textContent = desc || 'Active Distribution Center';
+      
+      const wrapRect = mapWrap.getBoundingClientRect();
+      let left = clientX - wrapRect.left;
+      let top = clientY - wrapRect.top;
+      
+      // Clamp horizontally within container
+      const pad = 90;
+      if(left < pad) left = pad;
+      if(left > wrapRect.width - pad) left = wrapRect.width - pad;
+      if(top < 50) top = 50;
+
+      tooltip.style.left = left + 'px';
+      tooltip.style.top = top + 'px';
+      tooltip.classList.add('is-visible');
+    }
+
+    function hideTooltip(){
+      tooltip.classList.remove('is-visible');
+      statePaths.forEach(p => p.classList.remove('is-active'));
+      pinGroups.forEach(g => g.classList.remove('is-active'));
+    }
+
+    // Connect pins to states
+    pinGroups.forEach(pin => {
+      const stateName = pin.getAttribute('data-state');
+      const desc = pin.getAttribute('data-desc');
+      const slug = (stateName || '').toLowerCase().replace(/\s+/g, '-').replace(/&/g, 'and');
+      const matchingState = mapWrap.querySelector('#state-' + slug);
+
+      pin.addEventListener('mouseenter', e => {
+        pin.classList.add('is-active');
+        if(matchingState) matchingState.classList.add('is-active');
+        const rect = pin.getBoundingClientRect();
+        showTooltip(stateName, desc, rect.left + rect.width / 2, rect.top);
+      });
+
+      pin.addEventListener('mousemove', e => {
+        showTooltip(stateName, desc, e.clientX, e.clientY);
+      });
+
+      pin.addEventListener('mouseleave', hideTooltip);
+
+      // Keyboard navigation
+      pin.addEventListener('focus', () => {
+        pin.classList.add('is-active');
+        if(matchingState) matchingState.classList.add('is-active');
+        const rect = pin.getBoundingClientRect();
+        showTooltip(stateName, desc, rect.left + rect.width / 2, rect.top);
+      });
+      pin.addEventListener('blur', hideTooltip);
+    });
+
+    // Connect states to pins
+    statePaths.forEach(state => {
+      if(!state.classList.contains('active-distribution-state')) return;
+      const stateName = state.getAttribute('data-state');
+      const desc = state.getAttribute('data-desc');
+      const matchingPin = [...pinGroups].find(p => p.getAttribute('data-state') === stateName);
+
+      state.addEventListener('mouseenter', e => {
+        state.classList.add('is-active');
+        if(matchingPin) matchingPin.classList.add('is-active');
+        showTooltip(stateName, desc, e.clientX, e.clientY);
+      });
+
+      state.addEventListener('mousemove', e => {
+        showTooltip(stateName, desc, e.clientX, e.clientY);
+      });
+
+      state.addEventListener('mouseleave', hideTooltip);
+    });
+  })();
+
+  // ============ MANUFACTURING STORY CHAPTERS & LIGHTBOX ============
+  (function initStoryShowcase(){
+    const section = document.getElementById('story');
+    if(!section) return;
+
+    // 1. Chapter Filter Pills
+    const filterPills = section.querySelectorAll('.story-filter-pill');
+    const chapters = section.querySelectorAll('.story-chapter');
+    filterPills.forEach(pill => {
+      pill.addEventListener('click', () => {
+        const filter = pill.getAttribute('data-filter');
+        filterPills.forEach(p => {
+          const isActive = p === pill;
+          p.classList.toggle('active', isActive);
+          p.setAttribute('aria-selected', isActive ? 'true' : 'false');
+        });
+        chapters.forEach(ch => {
+          const match = filter === 'all' || ch.getAttribute('data-chapter') === filter;
+          ch.classList.toggle('is-hidden', !match);
+          if(match) ch.classList.add('in');
+        });
+      });
+    });
+
+    // 2. Watch Film button scrolls cleanly and starts playback
+    const watchBtn = document.getElementById('storyWatchFilmBtn');
+    const videoEl = section.querySelector('#storyFilm video');
+    if(watchBtn && videoEl){
+      watchBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        const filmBlock = document.getElementById('storyFilm');
+        if(filmBlock) filmBlock.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        setTimeout(() => {
+          videoEl.play().catch(() => {});
+        }, 450);
+      });
+    }
+
+    // 3. Click-to-Enlarge Story Lightbox
+    const cards = Array.from(section.querySelectorAll('.story-lightbox-trigger'));
+    const lb = document.getElementById('storyLightbox');
+    if(!lb || !cards.length) return;
+
+    const lbImg = document.getElementById('slbImg');
+    const lbTag = document.getElementById('slbTag');
+    const lbTitle = document.getElementById('slbTitle');
+    const lbDesc = document.getElementById('slbDesc');
+    const prevBtn = document.getElementById('slbPrev');
+    const nextBtn = document.getElementById('slbNext');
+    const closeBtn = document.getElementById('slbClose');
+    let curIdx = 0;
+
+    function openAt(idx){
+      curIdx = (idx + cards.length) % cards.length;
+      const card = cards[curIdx];
+      const img = card.querySelector('img');
+      const tag = card.querySelector('.story-cap-tag');
+      const title = card.querySelector('.story-cap b');
+      const desc = card.querySelector('.story-cap small');
+
+      if(img){
+        lbImg.src = img.currentSrc || img.getAttribute('src');
+        lbImg.alt = img.getAttribute('alt') || '';
+      }
+      lbTag.textContent = tag ? tag.textContent : '';
+      lbTitle.textContent = title ? title.textContent : '';
+      lbDesc.textContent = desc ? desc.textContent : '';
+
+      lb.classList.add('open');
+      lb.setAttribute('aria-hidden', 'false');
+      document.body.classList.add('modal-open');
+    }
+
+    function closeLb(){
+      lb.classList.remove('open');
+      lb.setAttribute('aria-hidden', 'true');
+      document.body.classList.remove('modal-open');
+    }
+
+    cards.forEach((card, i) => {
+      card.setAttribute('tabindex', '0');
+      card.addEventListener('click', () => openAt(i));
+      card.addEventListener('keydown', (e) => {
+        if(e.key === 'Enter' || e.key === ' '){
+          e.preventDefault();
+          openAt(i);
+        }
+      });
+    });
+
+    if(prevBtn) prevBtn.addEventListener('click', () => openAt(curIdx - 1));
+    if(nextBtn) nextBtn.addEventListener('click', () => openAt(curIdx + 1));
+    if(closeBtn) closeBtn.addEventListener('click', closeLb);
+    lb.querySelectorAll('[data-slb-close]').forEach(el => el.addEventListener('click', closeLb));
+
+    document.addEventListener('keydown', (e) => {
+      if(!lb.classList.contains('open')) return;
+      if(e.key === 'Escape') closeLb();
+      if(e.key === 'ArrowLeft') openAt(curIdx - 1);
+      if(e.key === 'ArrowRight') openAt(curIdx + 1);
+    });
+  })();
+
+  // ============ CUSTOMER TESTIMONIAL VIDEO PLAYBACK CONTROL ============
+  (function initVideoPlaybackGuard(){
+    const videos = Array.from(document.querySelectorAll('video'));
+    if (videos.length < 2) return;
+    videos.forEach(v => {
+      v.addEventListener('play', () => {
+        videos.forEach(other => {
+          if (other !== v && !other.paused) other.pause();
+        });
+      });
+    });
+  })();
+
+  // ============ PRODUCT CATALOGUE & BIS REPORT TABS ============
+  (function initProductCatalogueTabs(){
+    const panel = document.getElementById('productCataloguePanel');
+    if (!panel) return;
+    const tabs = Array.from(panel.querySelectorAll('.cat-tab[data-cat-tab]'));
+    const panes = Array.from(panel.querySelectorAll('.cat-pane[data-cat-pane]'));
+    if (!tabs.length || !panes.length) return;
+
+    tabs.forEach(tab => {
+      tab.addEventListener('click', () => {
+        const key = tab.getAttribute('data-cat-tab');
+        tabs.forEach(t => {
+          const isActive = t === tab;
+          t.classList.toggle('active', isActive);
+          t.setAttribute('aria-selected', isActive ? 'true' : 'false');
+        });
+        panes.forEach(p => {
+          const match = p.getAttribute('data-cat-pane') === key;
+          p.classList.toggle('active', match);
+          p.hidden = !match;
+        });
+      });
+    });
+  })();

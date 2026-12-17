@@ -1,4 +1,10 @@
 .DS_Store
+Thumbs.db
 *.log
+*.zip
+*.tmp
+*.bak
+.env
+.env.*
 node_modules/
 .claude/
